@@ -1,0 +1,45 @@
+name: Update Scoop manifests
+
+on:
+  schedule:
+    # Daily at 06:00 UTC.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install pyyaml
+
+      - name: Poll GitHub releases and update manifests
+        # scripts/update_manifests.py exits 1 immediately (no partial
+        # writes) if GITHUB_TOKEN is missing/empty or the API returns
+        # HTTP 401/403/429, printing a message that a valid GITHUB_TOKEN
+        # must be configured. Configure it as a repository secret:
+        # Settings > Secrets and variables > Actions > GITHUB_TOKEN.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/update_manifests.py
+
+      - name: Commit and push manifest changes
+        run: |
+          if git diff --quiet -- bucket/; then
+            echo "No manifest changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add bucket/
+          git commit -m "chore(bucket): update manifests"
+          git push
