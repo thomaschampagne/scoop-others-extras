@@ -9,8 +9,8 @@ field in the GitHub API response.
 ## Install
 
 ```powershell
-scoop bucket add scoop-others-extras https://github.com/thomaschampagne/scoop-others-extras
-scoop install scoop-others-extras/<app>
+scoop bucket add thomaschampagne https://github.com/thomaschampagne/scoop-others-extras
+scoop install thomaschampagne/<app>
 ```
 
 The list of available apps is whatever CI has generated in
