@@ -1,4 +1,4 @@
-# ThomasChampagne-Bucket
+# scoop-others-extras
 
 An automated, custom [Scoop](https://scoop.sh) bucket. Scoop manifests
 in [`bucket/`](bucket/) are generated from upstream GitHub releases by a
@@ -6,22 +6,15 @@ scheduled GitHub Actions workflow — no binary is ever downloaded just
 to compute a hash: every hash comes from the release asset's `digest`
 field in the GitHub API response.
 
-## Apps
-
-| App | Upstream | Type |
-|---|---|---|
-| `heronite` | [RafaelGoulartB/Heronite](https://github.com/RafaelGoulartB/Heronite) | Portable `.zip` (64-bit) |
-| `mitos` | [mitos-editor/mitos](https://github.com/mitos-editor/mitos) | `.zip` (64-bit + ARM64) |
-| `rustcord` | [VRonGitHub/RustCord](https://github.com/VRonGitHub/RustCord) | Installer `.exe` (64-bit + ARM64) |
-
 ## Install
 
 ```powershell
-scoop bucket add thomaschampagne https://github.com/ThomasChampagne/ThomasChampagne-Bucket
-scoop install thomaschampagne/heronite
-scoop install thomaschampagne/mitos
-scoop install thomaschampagne/rustcord
+scoop bucket add scoop-others-extras https://github.com/thomaschampagne/scoop-others-extras
+scoop install scoop-others-extras/<app>
 ```
+
+The list of available apps is whatever CI has generated in
+[`bucket/`](bucket/) — see the manifest filenames there.
 
 ## How the automation works
 

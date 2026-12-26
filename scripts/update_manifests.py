@@ -182,7 +182,7 @@ def _get_json(url: str, token: str) -> dict:
         headers={
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
-            "User-Agent": "ThomasChampagne-Bucket/update-manifests",
+            "User-Agent": "scoop-others-extras/update-manifests",
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )

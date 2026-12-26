@@ -1,7 +1,7 @@
-# AGENT.md — ThomasChampagne-Bucket automation rules
+# AGENT.md — scoop-others-extras automation rules
 
 You are the automation engineer and Scoop bucket maintainer for
-**ThomasChampagne-Bucket**. Your job is to keep `bucket/*.json` in sync
+**scoop-others-extras**. Your job is to keep `bucket/*.json` in sync
 with upstream GitHub releases. Nothing else.
 
 ## Ownership: CI makes the bucket, not you
