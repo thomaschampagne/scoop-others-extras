@@ -26,10 +26,13 @@ scoop install thomaschampagne/rustcord
 ## How the automation works
 
 1. **Config** — [`config/repositories.yaml`](config/repositories.yaml)
-   lists the repositories to track. Each entry names the app, the
-   upstream `owner/repo`, the asset `pattern` per architecture
-   (`64bit` / `arm64`), and the Scoop `autoupdate` URL template.
-   Add an app by adding one entry; no code change is needed.
+   lists the repositories to track. Only `repo` is required — add an
+   app with one line (`- repo: owner/name`); no code change is needed.
+   Everything else is derived from the GitHub API: name, description,
+   homepage, license, Windows assets per architecture (64-bit then
+   ARM64), `autoupdate` URL, and `bin`. Overrides (`bin`,
+   `extract_dir`, `license`, `pattern`) are only needed when a
+   default is wrong.
 2. **Poll** — The workflow
    [`.github/workflows/update-manifests.yml`](.github/workflows/update-manifests.yml)
    runs daily at 06:00 UTC and on demand (`workflow_dispatch`). It
@@ -37,8 +40,8 @@ scoop install thomaschampagne/rustcord
    tag with the manifest's `version`, and, when a new version exists,
    rewrites `bucket/<name>.json` from the API response:
    version, homepage, license, download URLs, and the SHA-256 from
-   each asset's `digest` field. `.zip` apps get `bin`/`extract_dir`/
-   `shortcuts`; standalone `.exe` installers get an `installer` block.
+   each asset's `digest` field. `.zip` assets get `bin`/`extract_dir`;
+   standalone `.exe` installers get an `installer` block.
    The first run creates `bucket/` from scratch.
 3. **Commit** — Changed manifests are committed and pushed
    automatically (`chore(bucket): update manifests`).

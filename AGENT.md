@@ -43,8 +43,12 @@ with upstream GitHub releases. Nothing else.
   missing digest is a verification failure.
 - Version, `browser_download_url`, and (when the config does not pin
   them) description/homepage/license come from the same API response.
-- A `pattern` must match **exactly one** asset for an architecture.
-  Zero or multiple matches is a failure, not a guess.
+- By default the updater picks the Windows `.zip`/`.exe` asset per
+  architecture by heuristic (`.zip` over `.exe`, explicit arch token
+  over generic, sidecars and non-Windows assets excluded). An
+  ambiguous pick is a failure, not a guess — add a `pattern`
+  override in that case. A `pattern` must match **exactly one**
+  asset.
 
 ## Strict failure rules
 
@@ -76,19 +80,18 @@ notes, checkver, autoupdate
 - Only emit architectures that have an upstream Windows asset.
   Heronite has no ARM64 asset; do not invent one.
 
-### `.zip` (portable) — `kind: zip`
+### `.zip` (portable) — inferred from a `.zip` asset
 
 - Per architecture: `url`, `hash`, and `extract_dir` when the archive
   has a single top-level directory (substitute `$version` in
   `extract_dir` templates, e.g. `mitos-v$version-x86_64-windows`).
-- Top level: `bin` (the real executable name inside the archive —
-  Heronite: `heronite.exe`, Mitos: `ms.exe`) and `shortcuts` when the
-  app is a GUI program (Heronite). Keep `runtime/` beside `ms.exe`:
-  never set an `extract_dir` that would split the binary from its
-  runtime files.
+- Top level: `bin` — defaults to `<name>.exe`; set it only when the
+  executable differs (Mitos: `ms.exe`). Keep `runtime/` beside
+  `ms.exe`: never set an `extract_dir` that would split the binary
+  from its runtime files.
 - No `installer` block for zips.
 
-### Standalone `.exe` (installer) — `kind: installer-exe`
+### Standalone `.exe` (installer) — inferred from a `.exe` asset
 
 - Per architecture: `url`, `hash`, and an `installer` block that runs
   the downloaded file as-is:
@@ -99,12 +102,20 @@ notes, checkver, autoupdate
   owns its files and shortcuts. Surface known caveats (e.g. an
   unsigned installer triggering SmartScreen) in `notes`.
 
-## Configuration
+## Configuration — minimal by default
 
 - Apps live in `config/repositories.yaml` only. Adding an app means
-  adding one entry there — no code change. Each entry needs `name`,
-  `repo`, `kind` (`zip` | `installer-exe`), and per-architecture
-  `pattern` + `autoupdate_url` (plus `extract_dir` for zips).
+  adding **one line** — `- repo: owner/name` — no code change.
+- Only `repo` is mandatory. Everything else is derived from the API:
+  `name` (repo basename, lowercased), `description` / `homepage` /
+  `license` (repo metadata), architectures (Windows `.zip`/`.exe`
+  assets, 64bit then arm64), `autoupdate_url` (download URL with the
+  version replaced by `$version`), `bin` (`<name>.exe` for zips).
+- Overrides exist only when a default is wrong: `bin` (executable
+  differs), `extract_dir` (nested archive), `license` (API reports
+  `NOASSERTION`), `pattern` / `autoupdate_url` / `architectures`
+  (heuristic pick is ambiguous or wrong), plus cosmetic
+  `description`, `homepage`, `shortcuts`, and `notes`.
 - Do not commit a token, PAT, or credential anywhere in this repo.
 
 ## Verification before claiming done

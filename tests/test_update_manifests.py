@@ -41,27 +41,51 @@ class TestVersionAndDigest(unittest.TestCase):
             um.select_asset([asset("a.zip"), asset("a.zip")], r"^a\.zip$", "64bit", "x")
 
 
+class TestHeuristicSelection(unittest.TestCase):
+    def test_prefers_zip_over_exe_and_skips_non_windows(self):
+        assets = [
+            asset("Heronite-Setup-x86_64.exe"),
+            asset("Heronite-Portable-x86_64.zip"),
+            asset("Heronite-x86_64.AppImage"),
+            asset("heronite_2.5.0-1_amd64.deb"),
+            asset("SHA256SUMS"),
+        ]
+        self.assertEqual(
+            um.select_asset_heuristic(assets, "64bit", "heronite")["name"],
+            "Heronite-Portable-x86_64.zip",
+        )
+
+    def test_arm64_requires_arm_token(self):
+        assets = [asset("RustCordSetup-0.4.59.exe"), asset("RustCordSetup-0.4.59-arm64.exe")]
+        self.assertEqual(
+            um.select_asset_heuristic(assets, "arm64", "rustcord")["name"],
+            "RustCordSetup-0.4.59-arm64.exe",
+        )
+        self.assertEqual(
+            um.select_asset_heuristic(assets, "64bit", "rustcord")["name"],
+            "RustCordSetup-0.4.59.exe",
+        )
+
+    def test_no_candidate_returns_none(self):
+        self.assertIsNone(um.select_asset_heuristic([asset("app-linux.AppImage")], "64bit", "x"))
+
+    def test_ambiguous_candidates_fail(self):
+        with self.assertRaises(um.UpdateError):
+            um.select_asset_heuristic(
+                [asset("a-x86_64-windows.zip"), asset("b-x86_64-windows.zip")], "64bit", "x"
+            )
+
+
 class TestBuildManifest(unittest.TestCase):
-    def test_zip_manifest_64bit_and_arm64(self):
+    def test_minimal_zip_app_derives_everything(self):
+        # Only repo + bin + extract_dir: name, architectures, autoupdate
+        # and metadata all come from the API / defaults.
         app = {
-            "name": "mitos",
             "repo": "mitos-editor/mitos",
-            "description": "desc",
-            "homepage": "https://mitos.computer",
-            "license": "MPL-2.0",
-            "kind": "zip",
             "bin": "ms.exe",
-            "architectures": {
-                "64bit": {
-                    "pattern": r"^mitos-v.+?-x86_64-windows\.zip$",
-                    "extract_dir": "mitos-v$version-x86_64-windows",
-                    "autoupdate_url": "https://example.invalid/v$version/mitos-v$version-x86_64-windows.zip",
-                },
-                "arm64": {
-                    "pattern": r"^mitos-v.+?-aarch64-windows\.zip$",
-                    "extract_dir": "mitos-v$version-aarch64-windows",
-                    "autoupdate_url": "https://example.invalid/v$version/mitos-v$version-aarch64-windows.zip",
-                },
+            "extract_dir": {
+                "64bit": "mitos-v$version-x86_64-windows",
+                "arm64": "mitos-v$version-aarch64-windows",
             },
         }
         release = {
@@ -76,28 +100,73 @@ class TestBuildManifest(unittest.TestCase):
         self.assertEqual(manifest["bin"], "ms.exe")
         self.assertEqual(manifest["architecture"]["64bit"]["extract_dir"], "mitos-v0.3.0-x86_64-windows")
         self.assertEqual(manifest["architecture"]["arm64"]["hash"], H)
-        self.assertIn("$version", manifest["autoupdate"]["architecture"]["64bit"]["url"])
+        self.assertEqual(
+            manifest["autoupdate"]["architecture"]["64bit"]["url"],
+            "https://example.invalid/mitos-v$version-x86_64-windows.zip",
+        )
+
+    def test_minimal_exe_app_and_defaults(self):
+        # Repo only: name defaults to "heronite", bin to "heronite.exe",
+        # arm64 is skipped (no asset), metadata falls back to repo_meta.
+        app = {"repo": "RafaelGoulartB/Heronite", "extract_dir": "Heronite"}
+        manifest = um.build_manifest(
+            app,
+            {
+                "tag_name": "v2.5.0",
+                "assets": [
+                    asset("Heronite-Setup-x86_64.exe"),
+                    asset("Heronite-Portable-x86_64.zip"),
+                ],
+            },
+            {"description": "desc", "homepage": "https://heronite.app", "license": {"spdx_id": "GPL-3.0"}},
+        )
+        self.assertEqual(manifest["bin"], "heronite.exe")
+        self.assertEqual(manifest["description"], "desc")
+        self.assertNotIn("arm64", manifest["architecture"])
+        self.assertEqual(manifest["architecture"]["64bit"]["extract_dir"], "Heronite")
 
     def test_installer_exe_manifest(self):
-        app = {
-            "name": "rustcord",
-            "repo": "VRonGitHub/RustCord",
-            "description": "desc",
-            "homepage": "https://rustcord.app/",
-            "license": "PolyForm-Noncommercial-1.0.0",
-            "kind": "installer-exe",
-            "architectures": {
-                "64bit": {
-                    "pattern": r"^RustCordSetup-[0-9]+\.[0-9]+\.[0-9]+\.exe$",
-                    "autoupdate_url": "https://example.invalid/v$version/RustCordSetup-$version.exe",
-                }
-            },
-        }
+        app = {"repo": "VRonGitHub/RustCord", "license": "PolyForm-Noncommercial-1.0.0"}
         manifest = um.build_manifest(
-            app, {"tag_name": "v0.4.59", "assets": [asset("RustCordSetup-0.4.59.exe")]}
+            app,
+            {
+                "tag_name": "v0.4.59",
+                "assets": [
+                    asset("RustCordSetup-0.4.59.exe"),
+                    asset("RustCordSetup-0.4.59-arm64.exe"),
+                ],
+            },
         )
         self.assertIn("installer", manifest["architecture"]["64bit"])
+        self.assertIn("installer", manifest["architecture"]["arm64"])
         self.assertNotIn("bin", manifest)
+        self.assertEqual(manifest["license"], "PolyForm-Noncommercial-1.0.0")
+
+    def test_pattern_override_pins_asset(self):
+        app = {"repo": "owner/app", "architectures": {"64bit": {"pattern": r"^b-.*\.zip$"}}}
+        manifest = um.build_manifest(
+            app,
+            {
+                "tag_name": "v1.0.0",
+                "assets": [asset("a-x86_64-windows.zip"), asset("b-x86_64-windows.zip")],
+            },
+        )
+        self.assertEqual(manifest["architecture"]["64bit"]["url"], "https://example.invalid/b-x86_64-windows.zip")
+
+
+class TestValidateMinimal(unittest.TestCase):
+    def test_repo_only_is_valid(self):
+        um.validate_app({"repo": "owner/name"})
+
+    def test_missing_repo_fails(self):
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "no-slash"})
+
+    def test_bad_arch_fails(self):
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "architectures": {"32bit": {}}})
 
 
 class TestTokenAndRateLimits(unittest.TestCase):
@@ -125,20 +194,7 @@ class TestFirstRunCreatesBucket(unittest.TestCase):
     """CI creates bucket/ from scratch; it is never seeded by hand."""
 
     def test_update_app_creates_missing_bucket_dir(self):
-        app = {
-            "name": "rustcord",
-            "repo": "VRonGitHub/RustCord",
-            "description": "desc",
-            "homepage": "https://rustcord.app/",
-            "license": "PolyForm-Noncommercial-1.0.0",
-            "kind": "installer-exe",
-            "architectures": {
-                "64bit": {
-                    "pattern": r"^RustCordSetup-[0-9]+\.[0-9]+\.[0-9]+\.exe$",
-                    "autoupdate_url": "https://example.invalid/v$version/RustCordSetup-$version.exe",
-                }
-            },
-        }
+        app = {"repo": "VRonGitHub/RustCord", "license": "PolyForm-Noncommercial-1.0.0"}
         release = {"tag_name": "v0.4.59", "assets": [asset("RustCordSetup-0.4.59.exe")]}
         with tempfile.TemporaryDirectory() as tmp:
             bucket_dir = Path(tmp) / "bucket"  # does not exist yet

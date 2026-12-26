@@ -7,6 +7,14 @@ Requires a non-empty GITHUB_TOKEN; on missing auth, HTTP 401/403/429,
 a missing digest, or any verification failure the script exits 1
 immediately (fail-fast, no partial writes are committed by CI).
 
+Minimal config: only ``repo`` is required per app. Everything else is
+derived from the API — name (repo basename, lowercased), description /
+homepage / license (repo metadata), architectures (Windows ``.zip`` /
+``.exe`` assets, tried as 64bit then arm64), ``autoupdate_url`` (from
+the download URL), ``bin`` (``<name>.exe`` for zips), and kind (from
+the asset extension). Overrides exist only for when a default is wrong:
+``bin``, ``extract_dir``, ``license``, ``pattern``, ``autoupdate_url``.
+
 This is the CI entry point: only the GitHub Actions workflow runs it
 to write ``bucket/`` (creating it on the first run). Locally, use
 ``--dry-run`` only; never hand-seed ``bucket/``.
@@ -33,7 +41,6 @@ except ImportError:  # pragma: no cover - CI installs pyyaml
     sys.exit("ERROR: PyYAML is required. Install it with: pip install pyyaml")
 
 API_BASE = "https://api.github.com"
-KINDS = ("zip", "installer-exe")
 ARCH_ORDER = ("64bit", "arm64")
 VERSION_RE = re.compile(r"^\d+(?:\.\d+)+$")
 
@@ -43,6 +50,13 @@ RATE_LIMIT_MSG = (
     "secret in the repository (Settings > Secrets and variables > "
     "Actions) and re-run. Refusing to update manifests without it."
 )
+
+_SIDECAR_SUFFIXES = (".sha256", ".sig", ".minisig", ".zsync", ".checksum", ".md5", ".txt")
+_NON_WINDOWS_TOKENS = ("linux", "macos", "darwin", "osx", "android", "ios", "freebsd", "appimage")
+_ARCH_TOKENS = {
+    "64bit": ("x86_64", "x86-64", "amd64", "x64", "win64", "64bit", "windows-x86", "win-x86"),
+    "arm64": ("aarch64", "arm64", "armv8"),
+}
 
 
 class UpdateError(Exception):
@@ -82,6 +96,7 @@ def parse_digest(asset: dict) -> str:
 
 
 def select_asset(assets: list[dict], pattern: str, arch: str, name: str) -> dict:
+    """Override selection: a pattern must match exactly one asset."""
     matches = [a for a in assets if re.match(pattern, a.get("name", ""))]
     if len(matches) != 1:
         raise UpdateError(
@@ -90,6 +105,75 @@ def select_asset(assets: list[dict], pattern: str, arch: str, name: str) -> dict
             f"{[a.get('name') for a in matches]}"
         )
     return matches[0]
+
+
+def _is_windows_asset(asset_name: str) -> bool:
+    lower = asset_name.lower()
+    if lower == "sha256sums" or lower.endswith(_SIDECAR_SUFFIXES):
+        return False
+    if not lower.endswith((".zip", ".exe")):
+        return False
+    return not any(token in lower for token in _NON_WINDOWS_TOKENS)
+
+
+def _has_token(asset_name: str, tokens: tuple[str, ...]) -> bool:
+    lower = asset_name.lower()
+    return any(token in lower for token in tokens)
+
+
+def select_asset_heuristic(assets: list[dict], arch: str, name: str) -> dict | None:
+    """Pick the Windows asset for ``arch`` without config.
+
+    Returns None when there is no candidate (the caller skips the
+    architecture). Prefers ``.zip`` over ``.exe`` (portable over
+    installer) and explicit architecture tokens over generic names;
+    a tie between equally preferred candidates is an error, not a guess.
+    """
+    scored: list[tuple[tuple[int, int], dict]] = []
+    for asset in assets:
+        asset_name = asset.get("name", "")
+        if not _is_windows_asset(asset_name):
+            continue
+        if arch == "arm64":
+            if not _has_token(asset_name, _ARCH_TOKENS["arm64"]):
+                continue
+        elif _has_token(asset_name, _ARCH_TOKENS["arm64"]):
+            continue
+        score = (
+            0 if asset_name.lower().endswith(".zip") else 1,
+            0 if _has_token(asset_name, _ARCH_TOKENS[arch]) else 1,
+        )
+        scored.append((score, asset))
+    if not scored:
+        return None
+    scored.sort(key=lambda item: item[0])
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        raise UpdateError(
+            f"ERROR: ambiguous Windows {arch} assets for {name}: "
+            f"{[a.get('name') for _, a in scored]}. Add a 'pattern' override "
+            f"for {arch} in config/repositories.yaml."
+        )
+    return scored[0][1]
+
+
+def derive_autoupdate_url(url: str, version: str) -> str:
+    """Turn a concrete download URL into a $version template."""
+    return url.replace(f"v{version}", "v$version").replace(version, "$version")
+
+
+def default_name(repo: str) -> str:
+    return repo.rsplit("/", 1)[-1].lower()
+
+
+def _resolve_extract_dir(app: dict, arch: str, spec: dict) -> str | None:
+    if spec.get("extract_dir"):
+        return spec["extract_dir"]
+    top = app.get("extract_dir")
+    if isinstance(top, str):
+        return top
+    if isinstance(top, dict):
+        return top.get(arch)
+    return None
 
 
 def _get_json(url: str, token: str) -> dict:
@@ -137,8 +221,8 @@ def _substitute(template: str, version: str) -> str:
 
 
 def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> dict:
-    name = app["name"]
     repo = app["repo"]
+    name = app.get("name") or default_name(repo)
     version = parse_version(release["tag_name"])
     assets = release["assets"]
 
@@ -149,23 +233,37 @@ def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> d
         spdx = ((repo_meta or {}).get("license") or {}).get("spdx_id")
         license_id = spdx if spdx and spdx != "NOASSERTION" else "UNLICENSED"
 
+    arch_config = app.get("architectures") or {}
+    archs_to_try = list(ARCH_ORDER) if not arch_config else [a for a in ARCH_ORDER if a in arch_config]
+
     architecture: dict[str, dict] = {}
-    for arch in ARCH_ORDER:
-        spec = app["architectures"].get(arch)
-        if not spec:
-            continue
-        asset = select_asset(assets, spec["pattern"], arch, name)
+    autoupdate_templates: dict[str, str] = {}
+    has_zip = False
+    for arch in archs_to_try:
+        spec = arch_config.get(arch) or {}
+        if spec.get("pattern"):
+            asset = select_asset(assets, spec["pattern"], arch, name)
+        else:
+            asset = select_asset_heuristic(assets, arch, name)
+            if asset is None:
+                if arch_config:
+                    raise UpdateError(f"ERROR: no Windows {arch} asset found for {name}.")
+                continue  # implicit try: upstream may not publish this arch
         entry: dict = {"url": asset["browser_download_url"], "hash": parse_digest(asset)}
-        if app["kind"] == "zip" and spec.get("extract_dir"):
-            entry["extract_dir"] = _substitute(spec["extract_dir"], version)
-        if app["kind"] == "installer-exe":
-            # Run the downloaded installer as-is (no invented silent args);
-            # $fname is the downloaded file name inside $dir.
+        if asset["name"].lower().endswith(".zip"):
+            has_zip = True
+            extract_dir = _resolve_extract_dir(app, arch, spec)
+            if extract_dir:
+                entry["extract_dir"] = _substitute(extract_dir, version)
+        else:  # standalone .exe installer: run the download as-is
             entry["installer"] = {"script": 'Start-Process -Wait "$dir\\$fname"'}
         architecture[arch] = entry
+        autoupdate_templates[arch] = spec.get("autoupdate_url") or derive_autoupdate_url(
+            asset["browser_download_url"], version
+        )
 
     if not architecture:
-        raise UpdateError(f"ERROR: {name}: no architecture matched any configured pattern.")
+        raise UpdateError(f"ERROR: {name}: no Windows asset found for any architecture.")
 
     manifest: dict = {
         "version": version,
@@ -174,42 +272,37 @@ def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> d
         "license": license_id,
         "architecture": architecture,
     }
-    if app["kind"] == "zip":
-        if app.get("bin"):
-            manifest["bin"] = app["bin"]
+    if has_zip:
+        manifest["bin"] = app.get("bin") or f"{name}.exe"
         if app.get("shortcuts"):
             manifest["shortcuts"] = app["shortcuts"]
     if app.get("notes"):
         manifest["notes"] = app["notes"]
     manifest["checkver"] = {"github": f"https://github.com/{repo}"}
-    autoupdate: dict = {}
-    for arch in ARCH_ORDER:
-        spec = app["architectures"].get(arch)
-        if spec and spec.get("autoupdate_url"):
-            # Keep the $version placeholder verbatim for Scoop's autoupdate.
-            autoupdate.setdefault("architecture", {})[arch] = {"url": spec["autoupdate_url"]}
-    if autoupdate:
-        manifest["autoupdate"] = autoupdate
+    manifest["autoupdate"] = {
+        "architecture": {arch: {"url": url} for arch, url in autoupdate_templates.items()}
+    }
     return manifest
 
 
 def validate_app(app: dict) -> None:
-    for key in ("name", "repo", "kind", "architectures"):
-        if not app.get(key):
-            raise UpdateError(f"ERROR: app entry is missing required key {key!r}: {app}")
-    if app["kind"] not in KINDS:
-        raise UpdateError(f"ERROR: {app['name']}: kind must be one of {KINDS}, got {app['kind']!r}.")
-    if not app["architectures"]:
-        raise UpdateError(f"ERROR: {app['name']}: no architectures configured.")
-    for arch, spec in app["architectures"].items():
-        if arch not in ARCH_ORDER:
-            raise UpdateError(f"ERROR: {app['name']}: unsupported architecture {arch!r}.")
-        if not spec.get("pattern"):
-            raise UpdateError(f"ERROR: {app['name']} ({arch}): missing asset 'pattern'.")
-        if not spec.get("autoupdate_url"):
-            raise UpdateError(f"ERROR: {app['name']} ({arch}): missing 'autoupdate_url'.")
-        if app["kind"] == "zip" and not app.get("bin"):
-            raise UpdateError(f"ERROR: {app['name']}: zip apps must define 'bin'.")
+    """Only ``repo`` is mandatory; every other field is a fallback/override."""
+    if not app.get("repo") or "/" not in app["repo"]:
+        raise UpdateError(f"ERROR: app entry needs a 'repo' in owner/name form: {app}")
+    arch_config = app.get("architectures")
+    if arch_config is not None:
+        if not isinstance(arch_config, dict):
+            raise UpdateError(f"ERROR: {app['repo']}: 'architectures' must be a mapping.")
+        for arch, spec in arch_config.items():
+            if arch not in ARCH_ORDER:
+                raise UpdateError(f"ERROR: {app['repo']}: unsupported architecture {arch!r}.")
+            if not isinstance(spec, dict):
+                raise UpdateError(f"ERROR: {app['repo']} ({arch}): must be a mapping of overrides.")
+    extract_dir = app.get("extract_dir")
+    if isinstance(extract_dir, dict):
+        for arch in extract_dir:
+            if arch not in ARCH_ORDER:
+                raise UpdateError(f"ERROR: {app['repo']}: unsupported extract_dir arch {arch!r}.")
 
 
 def load_config(path: Path) -> list[dict]:
@@ -238,14 +331,12 @@ def update_app(app: dict, token: str, bucket_dir: Path, dry_run: bool) -> bool:
     """Return True if the manifest was (or would be) changed."""
     release = fetch_latest_release(app["repo"], token)
     version = parse_version(release["tag_name"])
-    target = bucket_dir / f"{app['name']}.json"
+    name = app.get("name") or default_name(app["repo"])
+    target = bucket_dir / f"{name}.json"
     if existing_version(target) == version and not dry_run:
-        print(f"{app['name']}: already at {version}, no change.")
+        print(f"{name}: already at {version}, no change.")
         return False
-    try:
-        repo_meta = fetch_repo_metadata(app["repo"], token)
-    except UpdateError:
-        raise
+    repo_meta = fetch_repo_metadata(app["repo"], token)
     manifest = build_manifest(app, release, repo_meta)
     if dry_run:
         print(f"--- {target} (dry-run, would write version {version}) ---")
@@ -253,7 +344,7 @@ def update_app(app: dict, token: str, bucket_dir: Path, dry_run: bool) -> bool:
         return True
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(manifest, indent=4) + "\n", encoding="utf-8")
-    print(f"{app['name']}: updated to {version} ({target}).")
+    print(f"{name}: updated to {version} ({target}).")
     return True
 
 
@@ -270,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
         token = require_token(args.token if args.token is not None else os.environ.get("GITHUB_TOKEN"))
         apps = load_config(Path(args.config))
         if args.only:
-            apps = [a for a in apps if a["name"] == args.only]
+            apps = [a for a in apps if (a.get("name") or default_name(a["repo"])) == args.only]
             if not apps:
                 raise UpdateError(f"ERROR: no app named {args.only!r} in {args.config}.")
         changed = False

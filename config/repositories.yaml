@@ -1,67 +1,36 @@
-# Default repositories tracked by ThomasChampagne-Bucket.
+# Tracked repositories for ThomasChampagne-Bucket.
 #
-# The automation (scripts/update_manifests.py) polls each `repo` via
-# GET /repos/{owner}/{repo}/releases/latest, takes the SHA-256 from each
-# selected asset's `digest` field, and rewrites bucket/<name>.json.
-# Add an app by adding one entry here; no code change is needed.
+# Minimal by default: only `repo` is required. Everything else is
+# derived from the GitHub API by scripts/update_manifests.py:
+#   name             repo basename, lowercased
+#   description      repo API description
+#   homepage         repo API homepage, else https://github.com/<repo>
+#   license          repo API license.spdx_id
+#   architectures    Windows .zip / .exe assets, tried 64bit then arm64
+#                    (a .zip is preferred over an .exe installer)
+#   autoupdate_url   download URL with the version replaced by $version
+#   bin              <name>.exe for .zip apps
+#   kind             inferred from the asset extension (.zip / .exe)
 #
-# Per architecture:
-#   pattern        Regex matched (re.match) against release asset names.
-#                  Must match exactly one asset.
-#   extract_dir    (zip only) Top-level directory inside the archive.
-#                  Use $version as a placeholder (e.g. mitos-v$version-...).
-#   autoupdate_url Scoop autoupdate template; keep the $version placeholder.
-# `kind: zip`          Portable archive: manifest gets bin/shortcuts.
-# `kind: installer-exe` Standalone setup .exe: manifest gets an
-#                      `installer` block per architecture.
+# Add an app with one line:
+#   - repo: owner/name
+#
+# Overrides only when a default is wrong:
+#   bin          executable name inside a .zip differs from <name>.exe
+#   extract_dir  archive has a top-level directory (string, or per-arch)
+#   license      API reports NOASSERTION for a real (non-SPDX) license
+#   architectures / pattern / autoupdate_url
+#                pin a specific asset when the heuristic is ambiguous
 
 apps:
-  - name: heronite
-    repo: RafaelGoulartB/Heronite
-    description: "Fast, beautiful game launcher for Steam, GOG, Epic, EA Origin and emulators."
-    homepage: https://heronite.app
-    license: GPL-3.0
-    kind: zip
-    bin: heronite.exe
-    shortcuts:
-      - - heronite.exe
-        - Heronite
-    architectures:
-      64bit:
-        pattern: '^Heronite-Portable-x86_64\.zip$'
-        extract_dir: Heronite
-        autoupdate_url: 'https://github.com/RafaelGoulartB/Heronite/releases/download/v$version/Heronite-Portable-x86_64.zip'
-      # Upstream publishes no Windows ARM64 asset; add one here if it appears.
+  - repo: RafaelGoulartB/Heronite
+    extract_dir: Heronite
 
-  - name: mitos
-    repo: mitos-editor/mitos
-    description: "Mitos is a fast and minimal modal text editor (Helix alternative)."
-    homepage: https://mitos.computer
-    license: MPL-2.0
-    kind: zip
+  - repo: mitos-editor/mitos
     bin: ms.exe
-    architectures:
-      64bit:
-        pattern: '^mitos-v.+?-x86_64-windows\.zip$'
-        extract_dir: 'mitos-v$version-x86_64-windows'
-        autoupdate_url: 'https://github.com/mitos-editor/mitos/releases/download/v$version/mitos-v$version-x86_64-windows.zip'
-      arm64:
-        pattern: '^mitos-v.+?-aarch64-windows\.zip$'
-        extract_dir: 'mitos-v$version-aarch64-windows'
-        autoupdate_url: 'https://github.com/mitos-editor/mitos/releases/download/v$version/mitos-v$version-aarch64-windows.zip'
+    extract_dir:
+      64bit: 'mitos-v$version-x86_64-windows'
+      arm64: 'mitos-v$version-aarch64-windows'
 
-  - name: rustcord
-    repo: VRonGitHub/RustCord
-    description: "Lightweight native Discord client written in Rust. No Electron, no browser engine."
-    homepage: https://rustcord.app/
+  - repo: VRonGitHub/RustCord
     license: PolyForm-Noncommercial-1.0.0
-    kind: installer-exe
-    notes:
-      - The RustCord installer is not code-signed; Windows SmartScreen may warn on first run.
-    architectures:
-      64bit:
-        pattern: '^RustCordSetup-[0-9]+\.[0-9]+\.[0-9]+\.exe$'
-        autoupdate_url: 'https://github.com/VRonGitHub/RustCord/releases/download/v$version/RustCordSetup-$version.exe'
-      arm64:
-        pattern: '^RustCordSetup-[0-9]+\.[0-9]+\.[0-9]+-arm64\.exe$'
-        autoupdate_url: 'https://github.com/VRonGitHub/RustCord/releases/download/v$version/RustCordSetup-$version-arm64.exe'
