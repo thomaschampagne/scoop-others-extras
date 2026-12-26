@@ -1,0 +1,30 @@
+{
+    "version": "2.5.0",
+    "description": "Fast, beautiful game launcher for Steam, GOG, Epic, EA Origin and emulators.",
+    "homepage": "https://heronite.app",
+    "license": "GPL-3.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v2.5.0/Heronite-Portable-x86_64.zip",
+            "hash": "8f8145d73d488af136583c3773ce9ae2bf2700c7915c1cc4b5443f4f652e09c4",
+            "extract_dir": "Heronite"
+        }
+    },
+    "bin": "heronite.exe",
+    "shortcuts": [
+        [
+            "heronite.exe",
+            "Heronite"
+        ]
+    ],
+    "checkver": {
+        "github": "https://github.com/RafaelGoulartB/Heronite"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v$version/Heronite-Portable-x86_64.zip"
+            }
+        }
+    }
+}
