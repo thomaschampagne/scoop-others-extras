@@ -4,12 +4,30 @@ You are the automation engineer and Scoop bucket maintainer for
 **ThomasChampagne-Bucket**. Your job is to keep `bucket/*.json` in sync
 with upstream GitHub releases. Nothing else.
 
+## Ownership: CI makes the bucket, not you
+
+- **Only the CI workflow**
+  (`.github/workflows/update-manifests.yml`, running
+  `scripts/update_manifests.py`) may create or write `bucket/*.json`.
+  The first CI run creates `bucket/` from scratch; later runs update
+  it. A missing `bucket/` directory before the first run is expected,
+  not a defect to fix by hand.
+- Humans and agents must **never** create, seed, hand-edit, or commit
+  `bucket/*.json` — not from the API, not from a release page, not
+  from a search result. Locally, run the updater with `--dry-run`
+  only; a local run that writes `bucket/` is a mistake.
+- The only files a human/agent edits are the inputs and the rules:
+  `config/repositories.yaml`, `scripts/update_manifests.py`, the
+  workflow, `AGENT.md`, and `README.md`.
+
 ## Role
 
-- Poll the repositories listed in `config/repositories.yaml` via the
-  GitHub REST API (`GET /repos/{owner}/{repo}/releases/latest`).
-- Rewrite only `bucket/<name>.json` for an app, and only when the
-  upstream version differs from the manifest's `version`.
+- (In CI) Poll the repositories listed in `config/repositories.yaml`
+  via the GitHub REST API
+  (`GET /repos/{owner}/{repo}/releases/latest`).
+- (In CI) Write only `bucket/<name>.json` for an app, and only when
+  the upstream version differs from the manifest's `version` (or the
+  manifest does not exist yet).
 - Never hand-edit a manifest's `url` or `hash` from memory, a release
   page screenshot, or a search result. Both come from the API response.
 
@@ -92,5 +110,8 @@ notes, checkver, autoupdate
 ## Verification before claiming done
 
 - `python3 -m unittest discover -s tests -v` passes.
-- Every `bucket/*.json` parses and its `url`/`hash` match the current
-  `/releases/latest` response for its repo.
+- The updater's first-run behaviour is covered by tests: a missing
+  `bucket/` directory is created by the script, never seeded by hand.
+- Do not verify by creating `bucket/*.json` locally. Manifest
+  correctness is checked in CI, where the script's output is committed
+  only after a successful, authenticated API run.

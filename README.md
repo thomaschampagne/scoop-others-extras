@@ -39,16 +39,19 @@ scoop install thomaschampagne/rustcord
    version, homepage, license, download URLs, and the SHA-256 from
    each asset's `digest` field. `.zip` apps get `bin`/`extract_dir`/
    `shortcuts`; standalone `.exe` installers get an `installer` block.
+   The first run creates `bucket/` from scratch.
 3. **Commit** — Changed manifests are committed and pushed
    automatically (`chore(bucket): update manifests`).
 
-Run it locally (with a token):
+`bucket/` is made by CI, not by hand. Do not create, seed, or edit
+`bucket/*.json` manually — a missing `bucket/` before the first CI
+run is expected. To preview what CI would generate, run locally
+with `--dry-run` only (it writes nothing):
 
 ```powershell
 $env:GITHUB_TOKEN = "<your token>"
 pip install pyyaml
-python3 scripts/update_manifests.py --dry-run   # preview, writes nothing
-python3 scripts/update_manifests.py             # write bucket/*.json
+python3 scripts/update_manifests.py --dry-run
 ```
 
 ## Configuring `GITHUB_TOKEN` (required)

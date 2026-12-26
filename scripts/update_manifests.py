@@ -7,6 +7,10 @@ Requires a non-empty GITHUB_TOKEN; on missing auth, HTTP 401/403/429,
 a missing digest, or any verification failure the script exits 1
 immediately (fail-fast, no partial writes are committed by CI).
 
+This is the CI entry point: only the GitHub Actions workflow runs it
+to write ``bucket/`` (creating it on the first run). Locally, use
+``--dry-run`` only; never hand-seed ``bucket/``.
+
 Usage:
     GITHUB_TOKEN=... python3 scripts/update_manifests.py [--config ...]
         [--bucket-dir bucket] [--only NAME] [--dry-run]

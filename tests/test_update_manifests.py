@@ -121,6 +121,36 @@ class TestTokenAndRateLimits(unittest.TestCase):
                 um._get_json("https://api.github.com/x", "tok")
 
 
+class TestFirstRunCreatesBucket(unittest.TestCase):
+    """CI creates bucket/ from scratch; it is never seeded by hand."""
+
+    def test_update_app_creates_missing_bucket_dir(self):
+        app = {
+            "name": "rustcord",
+            "repo": "VRonGitHub/RustCord",
+            "description": "desc",
+            "homepage": "https://rustcord.app/",
+            "license": "PolyForm-Noncommercial-1.0.0",
+            "kind": "installer-exe",
+            "architectures": {
+                "64bit": {
+                    "pattern": r"^RustCordSetup-[0-9]+\.[0-9]+\.[0-9]+\.exe$",
+                    "autoupdate_url": "https://example.invalid/v$version/RustCordSetup-$version.exe",
+                }
+            },
+        }
+        release = {"tag_name": "v0.4.59", "assets": [asset("RustCordSetup-0.4.59.exe")]}
+        with tempfile.TemporaryDirectory() as tmp:
+            bucket_dir = Path(tmp) / "bucket"  # does not exist yet
+            with patch.object(um, "fetch_latest_release", return_value=release), patch.object(
+                um, "fetch_repo_metadata", return_value={}
+            ):
+                self.assertTrue(um.update_app(app, "tok", bucket_dir, dry_run=False))
+            written = json.loads((bucket_dir / "rustcord.json").read_text())
+            self.assertEqual(written["version"], "0.4.59")
+            self.assertEqual(written["architecture"]["64bit"]["hash"], H)
+
+
 class TestMainNoToken(unittest.TestCase):
     def test_main_exits_1_without_token(self):
         with patch.dict("os.environ", {}, clear=True):
