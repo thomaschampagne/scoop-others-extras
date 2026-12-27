@@ -1,27 +1,24 @@
 {
-    "version": "0.4.59",
-    "description": "Lightweight native Discord client written in Rust. No Electron, no browser engine.",
+    "version": "0.4.60",
+    "description": "Lightweight native Discord client for Windows, Linux and macOS, written in Rust. No Electron, no browser engine.",
     "homepage": "https://rustcord.app/",
     "license": "PolyForm-Noncommercial-1.0.0",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/VRonGitHub/RustCord/releases/download/v0.4.59/RustCordSetup-0.4.59.exe",
-            "hash": "e9d8a8cc25cfeea0bd6bf75fc0f5f9f1f49e9b10ce4a6ffa2bb2eaee823323e4",
+            "url": "https://github.com/VRonGitHub/RustCord/releases/download/v0.4.60/RustCordSetup-0.4.60.exe",
+            "hash": "50c8ec7a2ac504558c4a4a8f85391054f712d3e5c96b8afe6f3923fd9891d28e",
             "installer": {
                 "script": "Start-Process -Wait \"$dir\\$fname\""
             }
         },
         "arm64": {
-            "url": "https://github.com/VRonGitHub/RustCord/releases/download/v0.4.59/RustCordSetup-0.4.59-arm64.exe",
-            "hash": "ac935e13d9f58559d48ed26cea6d46df36a84baabc6092fe6c40cb19f5663a2c",
+            "url": "https://github.com/VRonGitHub/RustCord/releases/download/v0.4.60/RustCordSetup-0.4.60-arm64.exe",
+            "hash": "027e994c8367bf0355950f5f8f2421110bb0cf56714a89d4121d009993963b02",
             "installer": {
                 "script": "Start-Process -Wait \"$dir\\$fname\""
             }
         }
     },
-    "notes": [
-        "The RustCord installer is not code-signed; Windows SmartScreen may warn on first run."
-    ],
     "checkver": {
         "github": "https://github.com/VRonGitHub/RustCord"
     },
