@@ -14,6 +14,8 @@ homepage / license (repo metadata), architectures (Windows ``.zip`` /
 the download URL), ``bin`` (``<name>.exe`` for zips), and kind (from
 the asset extension). Overrides exist only for when a default is wrong:
 ``bin``, ``extract_dir``, ``license``, ``pattern``, ``autoupdate_url``.
+ Portable executable overrides can add a Scoop download fragment via
+ ``url_suffix``.
 
 This is the CI entry point: only the GitHub Actions workflow runs it
 to write ``bucket/`` (creating it on the first run). Locally, use
@@ -250,17 +252,23 @@ def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> d
                     raise UpdateError(f"ERROR: no Windows {arch} asset found for {name}.")
                 continue  # implicit try: upstream may not publish this arch
         entry: dict = {"url": asset["browser_download_url"], "hash": parse_digest(asset)}
+        url_suffix = spec.get("url_suffix")
+        if url_suffix:
+            entry["url"] += url_suffix
         if asset["name"].lower().endswith(".zip"):
             has_zip = True
             extract_dir = _resolve_extract_dir(app, arch, spec)
             if extract_dir:
                 entry["extract_dir"] = _substitute(extract_dir, version)
-        else:  # standalone .exe installer: run the download as-is
+        elif not url_suffix:  # standalone .exe installer: run the download as-is
             entry["installer"] = {"script": 'Start-Process -Wait "$dir\\$fname"'}
         architecture[arch] = entry
-        autoupdate_templates[arch] = spec.get("autoupdate_url") or derive_autoupdate_url(
+        autoupdate_url = spec.get("autoupdate_url") or derive_autoupdate_url(
             asset["browser_download_url"], version
         )
+        if url_suffix:
+            autoupdate_url += url_suffix
+        autoupdate_templates[arch] = autoupdate_url
 
     if not architecture:
         raise UpdateError(f"ERROR: {name}: no Windows asset found for any architecture.")
@@ -274,8 +282,10 @@ def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> d
     }
     if has_zip:
         manifest["bin"] = app.get("bin") or f"{name}.exe"
-        if app.get("shortcuts"):
-            manifest["shortcuts"] = app["shortcuts"]
+    if app.get("pre_install"):
+        manifest["pre_install"] = app["pre_install"]
+    if app.get("shortcuts"):
+        manifest["shortcuts"] = app["shortcuts"]
     if app.get("notes"):
         manifest["notes"] = app["notes"]
     manifest["checkver"] = {"github": f"https://github.com/{repo}"}
@@ -298,6 +308,9 @@ def validate_app(app: dict) -> None:
                 raise UpdateError(f"ERROR: {app['repo']}: unsupported architecture {arch!r}.")
             if not isinstance(spec, dict):
                 raise UpdateError(f"ERROR: {app['repo']} ({arch}): must be a mapping of overrides.")
+            url_suffix = spec.get("url_suffix")
+            if url_suffix is not None and not isinstance(url_suffix, str):
+                raise UpdateError(f"ERROR: {app['repo']} ({arch}): url_suffix must be a string.")
     extract_dir = app.get("extract_dir")
     if isinstance(extract_dir, dict):
         for arch in extract_dir:

@@ -153,6 +153,36 @@ class TestBuildManifest(unittest.TestCase):
         )
         self.assertEqual(manifest["architecture"]["64bit"]["url"], "https://example.invalid/b-x86_64-windows.zip")
 
+    def test_portable_exe_overrides_rustcord_template(self):
+        app = {
+            "repo": "VRonGitHub/RustCord",
+            "license": "PolyForm-Noncommercial-1.0.0",
+            "description": "A lightweight, native Discord client written in Rust (unofficial)",
+            "homepage": "https://github.com/VRonGitHub/RustCord",
+            "notes": "Scoop keeps RustCord up to date (scoop update rustcord); a copy installed this way doesn't update itself.",
+            "pre_install": 'Remove-Item "$dir\\rustcord-uninstall.exe" -ErrorAction SilentlyContinue',
+            "shortcuts": [["rustcord.exe", "RustCord"]],
+            "architectures": {"64bit": {"url_suffix": "#/dl.zip"}},
+        }
+        manifest = um.build_manifest(
+            app,
+            {
+                "tag_name": "v0.4.61",
+                "assets": [asset("RustCordSetup-0.4.61.exe")],
+            },
+        )
+        self.assertEqual(
+            manifest["architecture"]["64bit"]["url"],
+            "https://example.invalid/RustCordSetup-0.4.61.exe#/dl.zip",
+        )
+        self.assertEqual(
+            manifest["autoupdate"]["architecture"]["64bit"]["url"],
+            "https://example.invalid/RustCordSetup-$version.exe#/dl.zip",
+        )
+        self.assertNotIn("installer", manifest["architecture"]["64bit"])
+        self.assertIn("pre_install", manifest)
+        self.assertIn("shortcuts", manifest)
+
 
 class TestValidateMinimal(unittest.TestCase):
     def test_repo_only_is_valid(self):

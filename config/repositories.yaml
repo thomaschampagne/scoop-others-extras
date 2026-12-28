@@ -34,3 +34,15 @@ apps:
 
   - repo: VRonGitHub/RustCord
     license: PolyForm-Noncommercial-1.0.0
+    description: "A lightweight, native Discord client written in Rust (unofficial)"
+    homepage: https://github.com/VRonGitHub/RustCord
+    notes: "Scoop keeps RustCord up to date (scoop update rustcord); a copy installed this way doesn't update itself."
+    shortcuts:
+      - - rustcord.exe
+        - RustCord
+    pre_install: 'Remove-Item "$dir\rustcord-uninstall.exe" -ErrorAction SilentlyContinue'
+    architectures:
+      64bit:
+        url_suffix: "#/dl.zip"
+      arm64:
+        url_suffix: "#/dl.zip"
