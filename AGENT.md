@@ -69,16 +69,23 @@ with upstream GitHub releases. Nothing else.
 Field order in generated manifests:
 
 ```text
-version, description, homepage, license, architecture, bin, shortcuts,
-notes, checkver, autoupdate
+version, description, homepage, license, notes, architecture, bin,
+pre_install, shortcuts, checkver, autoupdate
 ```
 
 - `version` is the tag with any leading `v` stripped (`v2.5.0` → `2.5.0`).
-- `checkver` is always `{"github": "https://github.com/<owner>/<repo>"}`.
+- `checkver` defaults to `{"github": "https://github.com/<owner>/<repo>"}`;
+  an app may override it with the `github` shorthand (RustCord).
+- `license` may be a string, or a `{identifier, url}` object when the
+  upstream template uses that form (RustCord).
 - `autoupdate.architecture.<arch>.url` keeps a literal `$version`
   placeholder; the updater never substitutes it into the manifest.
+  `autoupdate_hash_url` (RustCord) emits `autoupdate.hash.url` for
+  Scoop's later update checks only — the initial `hash` still comes
+  from the asset `digest`.
 - Only emit architectures that have an upstream Windows asset.
-  Heronite has no ARM64 asset; do not invent one.
+  Heronite has no ARM64 asset; do not invent one. RustCord is
+  `64bit`-only, matching its upstream bucket.
 
 ### `.zip` (portable) — inferred from a `.zip` asset
 
@@ -102,6 +109,16 @@ notes, checkver, autoupdate
   owns its files and shortcuts. Surface known caveats (e.g. an
   unsigned installer triggering SmartScreen) in `notes`.
 
+### RustCord — upstream template pattern
+
+- Mirror `VRonGitHub/RustCord` `bucket/rustcord.json`: `64bit` only,
+  `url` suffixed with `#/dl.zip` (no `installer` block), `pre_install`
+  removing `rustcord-uninstall.exe`, `shortcuts`, `notes`,
+  `checkver: "github"`, a `{identifier, url}` license, and
+  `autoupdate.hash.url: "$url.sha256"`. The `url_suffix` /
+  `autoupdate_hash_url` overrides live in `config/repositories.yaml`;
+  do not hand-edit `bucket/rustcord.json`.
+
 ## Configuration — minimal by default
 
 - Apps live in `config/repositories.yaml` only. Adding an app means
@@ -113,8 +130,11 @@ notes, checkver, autoupdate
   version replaced by `$version`), `bin` (`<name>.exe` for zips).
 - Overrides exist only when a default is wrong: `bin` (executable
   differs), `extract_dir` (nested archive), `license` (API reports
-  `NOASSERTION`), `pattern` / `autoupdate_url` / `architectures`
-  (heuristic pick is ambiguous or wrong), plus cosmetic
+  `NOASSERTION`, or the upstream template uses `{identifier, url}`),
+  `checkver` (shorthand instead of the default URL mapping),
+  `pattern` / `autoupdate_url` / `architectures` (heuristic pick is
+  ambiguous or wrong), `url_suffix` / `autoupdate_hash_url` (download
+  fragment / autoupdate hash sidecar), plus cosmetic
   `description`, `homepage`, `shortcuts`, and `notes`.
 - Do not commit a token, PAT, or credential anywhere in this repo.
 

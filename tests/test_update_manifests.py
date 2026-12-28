@@ -154,34 +154,77 @@ class TestBuildManifest(unittest.TestCase):
         self.assertEqual(manifest["architecture"]["64bit"]["url"], "https://example.invalid/b-x86_64-windows.zip")
 
     def test_portable_exe_overrides_rustcord_template(self):
+        # Mirrors VRonGitHub/RustCord bucket/rustcord.json: 64bit only,
+        # #/dl.zip fragment (no installer), license object, checkver
+        # shorthand, and autoupdate hash from the .sha256 sidecar.
         app = {
             "repo": "VRonGitHub/RustCord",
-            "license": "PolyForm-Noncommercial-1.0.0",
+            "license": {
+                "identifier": "PolyForm-Noncommercial-1.0.0",
+                "url": "https://github.com/VRonGitHub/RustCord/blob/main/LICENSE",
+            },
             "description": "A lightweight, native Discord client written in Rust (unofficial)",
             "homepage": "https://github.com/VRonGitHub/RustCord",
+            "checkver": "github",
             "notes": "Scoop keeps RustCord up to date (scoop update rustcord); a copy installed this way doesn't update itself.",
             "pre_install": 'Remove-Item "$dir\\rustcord-uninstall.exe" -ErrorAction SilentlyContinue',
             "shortcuts": [["rustcord.exe", "RustCord"]],
-            "architectures": {"64bit": {"url_suffix": "#/dl.zip"}},
+            "architectures": {
+                "64bit": {"url_suffix": "#/dl.zip", "autoupdate_hash_url": "$url.sha256"}
+            },
         }
         manifest = um.build_manifest(
             app,
             {
                 "tag_name": "v0.4.61",
-                "assets": [asset("RustCordSetup-0.4.61.exe")],
+                "assets": [
+                    asset("RustCordSetup-0.4.61.exe"),
+                    asset("RustCordSetup-0.4.61-arm64.exe"),
+                ],
             },
         )
         self.assertEqual(
             manifest["architecture"]["64bit"]["url"],
             "https://example.invalid/RustCordSetup-0.4.61.exe#/dl.zip",
         )
-        self.assertEqual(
-            manifest["autoupdate"]["architecture"]["64bit"]["url"],
-            "https://example.invalid/RustCordSetup-$version.exe#/dl.zip",
-        )
+        self.assertNotIn("arm64", manifest["architecture"])
         self.assertNotIn("installer", manifest["architecture"]["64bit"])
+        self.assertEqual(
+            manifest["license"],
+            {
+                "identifier": "PolyForm-Noncommercial-1.0.0",
+                "url": "https://github.com/VRonGitHub/RustCord/blob/main/LICENSE",
+            },
+        )
+        self.assertEqual(manifest["checkver"], "github")
+        # Initial hash still comes from the asset digest, not autoupdate.hash.
+        self.assertEqual(manifest["architecture"]["64bit"]["hash"], H)
+        self.assertEqual(
+            manifest["autoupdate"]["architecture"]["64bit"],
+            {
+                "url": "https://example.invalid/RustCordSetup-$version.exe#/dl.zip",
+                "hash": {"url": "$url.sha256"},
+            },
+        )
         self.assertIn("pre_install", manifest)
         self.assertIn("shortcuts", manifest)
+        self.assertIn("notes", manifest)
+        # Field order matches the upstream template.
+        self.assertEqual(
+            list(manifest),
+            [
+                "version",
+                "description",
+                "homepage",
+                "license",
+                "notes",
+                "architecture",
+                "pre_install",
+                "shortcuts",
+                "checkver",
+                "autoupdate",
+            ],
+        )
 
 
 class TestValidateMinimal(unittest.TestCase):
@@ -197,6 +240,62 @@ class TestValidateMinimal(unittest.TestCase):
     def test_bad_arch_fails(self):
         with self.assertRaises(um.UpdateError):
             um.validate_app({"repo": "owner/name", "architectures": {"32bit": {}}})
+
+    def test_rustcord_overrides_are_valid(self):
+        um.validate_app(
+            {
+                "repo": "VRonGitHub/RustCord",
+                "license": {"identifier": "PolyForm-Noncommercial-1.0.0", "url": "https://example.invalid/LICENSE"},
+                "checkver": "github",
+                "architectures": {"64bit": {"url_suffix": "#/dl.zip", "autoupdate_hash_url": "$url.sha256"}},
+            }
+        )
+
+    def test_bad_license_and_checkver_fail(self):
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "license": {"url": "https://example.invalid"}})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "license": {"identifier": 42, "url": "https://example.invalid"}})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "license": 42})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "checkver": 42})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "checkver": ""})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "checkver": {}})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "checkver": {"github": 42}})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "architectures": {"64bit": {"autoupdate_hash_url": 42}}})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "architectures": {"64bit": {"autoupdate_hash_url": ""}}})
+        with self.assertRaises(um.UpdateError):
+            um.validate_app({"repo": "owner/name", "architectures": {"64bit": {"url_suffix": ""}}})
+
+    def test_dict_form_checkver_passes_through(self):
+        app = {"repo": "owner/name", "checkver": {"github": "https://github.com/owner/name"}}
+        manifest = um.build_manifest(app, {"tag_name": "v1.0.0", "assets": [asset("a-x86_64-windows.zip")]})
+        self.assertEqual(manifest["checkver"], {"github": "https://github.com/owner/name"})
+
+    def test_missing_64bit_fails_when_arch_pinned(self):
+        app = {"repo": "owner/name", "architectures": {"64bit": {"url_suffix": "#/dl.zip"}}}
+        with self.assertRaises(um.UpdateError):
+            um.build_manifest(app, {"tag_name": "v1.0.0", "assets": [asset("a-arm64.exe")]})
+
+    def test_load_config_real_yaml(self):
+        apps = um.load_config(Path(__file__).resolve().parents[1] / "config" / "repositories.yaml")
+        rust = next(a for a in apps if a["repo"] == "VRonGitHub/RustCord")
+        self.assertEqual(
+            rust["license"],
+            {
+                "identifier": "PolyForm-Noncommercial-1.0.0",
+                "url": "https://github.com/VRonGitHub/RustCord/blob/main/LICENSE",
+            },
+        )
+        self.assertEqual(rust["checkver"], "github")
+        self.assertEqual(list(rust["architectures"]), ["64bit"])
+        self.assertEqual(rust["architectures"]["64bit"]["autoupdate_hash_url"], "$url.sha256")
 
 
 class TestTokenAndRateLimits(unittest.TestCase):

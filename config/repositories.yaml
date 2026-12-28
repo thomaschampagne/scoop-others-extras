@@ -18,9 +18,12 @@
 # Overrides only when a default is wrong:
 #   bin          executable name inside a .zip differs from <name>.exe
 #   extract_dir  archive has a top-level directory (string, or per-arch)
-#   license      API reports NOASSERTION for a real (non-SPDX) license
+#   license      string, or {identifier, url} matching the upstream template
+#   checkver     shorthand ("github") instead of the default URL mapping
 #   architectures / pattern / autoupdate_url
 #                pin a specific asset when the heuristic is ambiguous
+#   url_suffix / autoupdate_hash_url
+#                per-arch download fragment / autoupdate hash sidecar
 
 apps:
   - repo: RafaelGoulartB/Heronite
@@ -33,9 +36,12 @@ apps:
       arm64: 'mitos-v$version-aarch64-windows'
 
   - repo: VRonGitHub/RustCord
-    license: PolyForm-Noncommercial-1.0.0
+    license:
+      identifier: PolyForm-Noncommercial-1.0.0
+      url: https://github.com/VRonGitHub/RustCord/blob/main/LICENSE
     description: "A lightweight, native Discord client written in Rust (unofficial)"
     homepage: https://github.com/VRonGitHub/RustCord
+    checkver: github
     notes: "Scoop keeps RustCord up to date (scoop update rustcord); a copy installed this way doesn't update itself."
     shortcuts:
       - - rustcord.exe
@@ -44,5 +50,4 @@ apps:
     architectures:
       64bit:
         url_suffix: "#/dl.zip"
-      arm64:
-        url_suffix: "#/dl.zip"
+        autoupdate_hash_url: "$url.sha256"

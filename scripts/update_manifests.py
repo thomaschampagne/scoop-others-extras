@@ -13,7 +13,8 @@ homepage / license (repo metadata), architectures (Windows ``.zip`` /
 ``.exe`` assets, tried as 64bit then arm64), ``autoupdate_url`` (from
 the download URL), ``bin`` (``<name>.exe`` for zips), and kind (from
 the asset extension). Overrides exist only for when a default is wrong:
-``bin``, ``extract_dir``, ``license``, ``pattern``, ``autoupdate_url``.
+``bin``, ``extract_dir``, ``license`` (string or ``{identifier, url}``),
+``pattern``, ``autoupdate_url``, ``checkver``, ``autoupdate_hash_url``.
  Portable executable overrides can add a Scoop download fragment via
  ``url_suffix``.
 
@@ -239,7 +240,7 @@ def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> d
     archs_to_try = list(ARCH_ORDER) if not arch_config else [a for a in ARCH_ORDER if a in arch_config]
 
     architecture: dict[str, dict] = {}
-    autoupdate_templates: dict[str, str] = {}
+    autoupdate_templates: dict[str, dict] = {}
     has_zip = False
     for arch in archs_to_try:
         spec = arch_config.get(arch) or {}
@@ -268,7 +269,11 @@ def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> d
         )
         if url_suffix:
             autoupdate_url += url_suffix
-        autoupdate_templates[arch] = autoupdate_url
+        autoupdate_entry: dict = {"url": autoupdate_url}
+        hash_url = spec.get("autoupdate_hash_url")
+        if hash_url:
+            autoupdate_entry["hash"] = {"url": hash_url}
+        autoupdate_templates[arch] = autoupdate_entry
 
     if not architecture:
         raise UpdateError(f"ERROR: {name}: no Windows asset found for any architecture.")
@@ -278,20 +283,18 @@ def build_manifest(app: dict, release: dict, repo_meta: dict | None = None) -> d
         "description": description,
         "homepage": homepage,
         "license": license_id,
-        "architecture": architecture,
     }
+    if app.get("notes"):
+        manifest["notes"] = app["notes"]
+    manifest["architecture"] = architecture
     if has_zip:
         manifest["bin"] = app.get("bin") or f"{name}.exe"
     if app.get("pre_install"):
         manifest["pre_install"] = app["pre_install"]
     if app.get("shortcuts"):
         manifest["shortcuts"] = app["shortcuts"]
-    if app.get("notes"):
-        manifest["notes"] = app["notes"]
-    manifest["checkver"] = {"github": f"https://github.com/{repo}"}
-    manifest["autoupdate"] = {
-        "architecture": {arch: {"url": url} for arch, url in autoupdate_templates.items()}
-    }
+    manifest["checkver"] = app.get("checkver") or {"github": f"https://github.com/{repo}"}
+    manifest["autoupdate"] = {"architecture": autoupdate_templates}
     return manifest
 
 
@@ -299,6 +302,23 @@ def validate_app(app: dict) -> None:
     """Only ``repo`` is mandatory; every other field is a fallback/override."""
     if not app.get("repo") or "/" not in app["repo"]:
         raise UpdateError(f"ERROR: app entry needs a 'repo' in owner/name form: {app}")
+    license = app.get("license")
+    if isinstance(license, dict):
+        if not isinstance(license.get("identifier"), str) or not license["identifier"]:
+            raise UpdateError(f"ERROR: {app['repo']}: 'license' mapping needs a non-empty 'identifier'.")
+        if not isinstance(license.get("url"), str) or not license["url"]:
+            raise UpdateError(f"ERROR: {app['repo']}: 'license' mapping needs a non-empty 'url'.")
+    elif license is not None and (not isinstance(license, str) or not license):
+        raise UpdateError(f"ERROR: {app['repo']}: 'license' must be a non-empty string or mapping.")
+    checkver = app.get("checkver")
+    if isinstance(checkver, str) and not checkver:
+        raise UpdateError(f"ERROR: {app['repo']}: 'checkver' must be a non-empty string.")
+    if isinstance(checkver, dict) and (
+        not checkver or not all(isinstance(v, str) and v for v in checkver.values())
+    ):
+        raise UpdateError(f"ERROR: {app['repo']}: 'checkver' mapping needs non-empty string values.")
+    if checkver is not None and not isinstance(checkver, (str, dict)):
+        raise UpdateError(f"ERROR: {app['repo']}: 'checkver' must be a string or mapping.")
     arch_config = app.get("architectures")
     if arch_config is not None:
         if not isinstance(arch_config, dict):
@@ -309,8 +329,11 @@ def validate_app(app: dict) -> None:
             if not isinstance(spec, dict):
                 raise UpdateError(f"ERROR: {app['repo']} ({arch}): must be a mapping of overrides.")
             url_suffix = spec.get("url_suffix")
-            if url_suffix is not None and not isinstance(url_suffix, str):
-                raise UpdateError(f"ERROR: {app['repo']} ({arch}): url_suffix must be a string.")
+            if url_suffix is not None and (not isinstance(url_suffix, str) or not url_suffix):
+                raise UpdateError(f"ERROR: {app['repo']} ({arch}): url_suffix must be a non-empty string.")
+            hash_url = spec.get("autoupdate_hash_url")
+            if hash_url is not None and (not isinstance(hash_url, str) or not hash_url):
+                raise UpdateError(f"ERROR: {app['repo']} ({arch}): autoupdate_hash_url must be a non-empty string.")
     extract_dir = app.get("extract_dir")
     if isinstance(extract_dir, dict):
         for arch in extract_dir:
