@@ -1,6 +1,6 @@
 {
     "version": "2.5.0",
-    "description": "Fast, beautiful game launcher for Steam, GOG, Epic, EA Origin and emulators.",
+    "description": "Fast, Beautiful game launcher for Windows and Linux, built in Rust. Steam, Epic, GOG and emulators in one library",
     "homepage": "https://heronite.app",
     "license": "GPL-3.0",
     "architecture": {
@@ -11,12 +11,6 @@
         }
     },
     "bin": "heronite.exe",
-    "shortcuts": [
-        [
-            "heronite.exe",
-            "Heronite"
-        ]
-    ],
     "checkver": {
         "github": "https://github.com/RafaelGoulartB/Heronite"
     },
