@@ -363,13 +363,13 @@ def existing_version(path: Path) -> str | None:
         return None
 
 
-def update_app(app: dict, token: str, bucket_dir: Path, dry_run: bool) -> bool:
+def update_app(app: dict, token: str, bucket_dir: Path, dry_run: bool, force: bool = False) -> bool:
     """Return True if the manifest was (or would be) changed."""
     release = fetch_latest_release(app["repo"], token)
     version = parse_version(release["tag_name"])
     name = app.get("name") or default_name(app["repo"])
     target = bucket_dir / f"{name}.json"
-    if existing_version(target) == version and not dry_run:
+    if existing_version(target) == version and not dry_run and not force:
         print(f"{name}: already at {version}, no change.")
         return False
     repo_meta = fetch_repo_metadata(app["repo"], token)
@@ -390,6 +390,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bucket-dir", default="bucket", help="Directory holding *.json manifests.")
     parser.add_argument("--only", default=None, help="Only update the named app.")
     parser.add_argument("--dry-run", action="store_true", help="Print manifests instead of writing.")
+    parser.add_argument("--force", action="store_true", help="Regenerate even when the version is unchanged (template/config changes).")
     parser.add_argument("--token", default=None, help="GitHub token (default: GITHUB_TOKEN env).")
     args = parser.parse_args(argv)
 
@@ -402,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise UpdateError(f"ERROR: no app named {args.only!r} in {args.config}.")
         changed = False
         for app in apps:
-            changed |= update_app(app, token, Path(args.bucket_dir), args.dry_run)
+            changed |= update_app(app, token, Path(args.bucket_dir), args.dry_run, args.force)
         print("Changed." if changed else "No changes.")
         return 0
     except UpdateError as exc:

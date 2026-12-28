@@ -27,7 +27,10 @@ with upstream GitHub releases. Nothing else.
   (`GET /repos/{owner}/{repo}/releases/latest`).
 - (In CI) Write only `bucket/<name>.json` for an app, and only when
   the upstream version differs from the manifest's `version` (or the
-  manifest does not exist yet).
+  manifest does not exist yet). The workflow runs with `--force`, which
+  bypasses the version shortcut so template/config changes regenerate
+  even at the same version; identical rewrites produce no git diff and
+  no commit.
 - Never hand-edit a manifest's `url` or `hash` from memory, a release
   page screenshot, or a search result. Both come from the API response.
 

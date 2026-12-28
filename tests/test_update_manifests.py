@@ -335,6 +335,26 @@ class TestFirstRunCreatesBucket(unittest.TestCase):
             self.assertEqual(written["version"], "0.4.59")
             self.assertEqual(written["architecture"]["64bit"]["hash"], H)
 
+    def test_force_regenerates_same_version(self):
+        # Same version, different template: without --force the manifest
+        # is skipped; with --force it is rebuilt (e.g. checkver change).
+        release = {"tag_name": "v0.4.59", "assets": [asset("RustCordSetup-0.4.59.exe")]}
+        with tempfile.TemporaryDirectory() as tmp:
+            bucket_dir = Path(tmp) / "bucket"
+            with patch.object(um, "fetch_latest_release", return_value=release), patch.object(
+                um, "fetch_repo_metadata", return_value={}
+            ):
+                self.assertTrue(um.update_app({"repo": "VRonGitHub/RustCord"}, "tok", bucket_dir, dry_run=False))
+                self.assertFalse(
+                    um.update_app({"repo": "VRonGitHub/RustCord", "checkver": "github"}, "tok", bucket_dir, dry_run=False)
+                )
+                self.assertTrue(
+                    um.update_app({"repo": "VRonGitHub/RustCord", "checkver": "github"}, "tok", bucket_dir, dry_run=False, force=True)
+                )
+            written = json.loads((bucket_dir / "rustcord.json").read_text())
+            self.assertEqual(written["checkver"], "github")
+            self.assertEqual(written["version"], "0.4.59")
+
 
 class TestMainNoToken(unittest.TestCase):
     def test_main_exits_1_without_token(self):
