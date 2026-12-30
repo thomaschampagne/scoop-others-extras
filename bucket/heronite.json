@@ -1,12 +1,17 @@
 {
-    "version": "2.5.0",
+    "version": "2.6.0",
     "description": "Fast, Beautiful game launcher for Windows and Linux, built in Rust. Steam, Epic, GOG and emulators in one library",
     "homepage": "https://heronite.app",
     "license": "GPL-3.0",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v2.5.0/Heronite-Portable-x86_64.zip",
-            "hash": "8f8145d73d488af136583c3773ce9ae2bf2700c7915c1cc4b5443f4f652e09c4",
+            "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v2.6.0/Heronite-Portable-x86_64.zip",
+            "hash": "4a2fbe23ae08af2145488b1203d44a21e4d71744d064a2d9b5997d1269549523",
+            "extract_dir": "Heronite"
+        },
+        "arm64": {
+            "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v2.6.0/Heronite-Portable-aarch64.zip",
+            "hash": "3f466df60d7e1f42599998ae722c37fec06c53bbf6b190b28e9e6925bb05524e",
             "extract_dir": "Heronite"
         }
     },
@@ -18,6 +23,9 @@
         "architecture": {
             "64bit": {
                 "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v$version/Heronite-Portable-x86_64.zip"
+            },
+            "arm64": {
+                "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v$version/Heronite-Portable-aarch64.zip"
             }
         }
     }
