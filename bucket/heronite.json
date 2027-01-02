@@ -3,6 +3,9 @@
     "description": "Fast, Beautiful game launcher for Windows and Linux, built in Rust. Steam, Epic, GOG and emulators in one library",
     "homepage": "https://heronite.app",
     "license": "GPL-3.0",
+    "notes": [
+        "Your library and settings are in %APPDATA%\\heronite and %LOCALAPPDATA%\\heronite; uninstalling keeps them."
+    ],
     "architecture": {
         "64bit": {
             "url": "https://github.com/RafaelGoulartB/Heronite/releases/download/v2.6.0/Heronite-Portable-x86_64.zip",
@@ -15,6 +18,10 @@
             "extract_dir": "Heronite"
         }
     },
+    "post_install": [
+        "Remove-Item -LiteralPath \"$dir\\portable.txt\" -Force -ErrorAction SilentlyContinue",
+        "Set-Content -LiteralPath \"$dir\\package-format\" -Value 'scoop' -Encoding ascii"
+    ],
     "bin": "heronite.exe",
     "checkver": {
         "github": "https://github.com/RafaelGoulartB/Heronite"
